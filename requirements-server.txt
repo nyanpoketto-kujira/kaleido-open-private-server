@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+protobuf
+numpy
+pillow
+cramjam
+prompt-toolkit
+colorama
