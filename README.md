@@ -12,7 +12,81 @@ Catatan: data game (`resources/assets/`, `resources/data/`), database pemain,
 dan file konfigurasi lokal (mis. `resources/android_uid_map.json`) tidak
 disertakan di repo ini.
 
+## Kenapa KOPS?
+
+KOPS berangkat dari fondasi upstream of-ps, lalu kami kembangkan jadi server
+yang benar-benar kami operasikan untuk komunitas Kaleido. Fokus pembedanya
+ada di tiga hal: **performa yang terukur, kestabilan operasional, dan fitur
+yang lahir dari kebutuhan pemain sungguhan** — bukan sekadar bisa jalan,
+tapi enak dirawat dan enak dimainkan. Proyek ini masih berstatus **alpha**,
+jadi sebagian fitur masih terus disempurnakan bersama feedback tester.
+
+### Performa & kestabilan
+
+- **Load test staging (28 Nov 2026, generator terpisah):** 300 pemain
+  konkuren login 100% berhasil dengan langkah player p95 280 ms; pada 500
+  pemain konkuren server tetap menahan 500/500 koneksi tanpa failure maupun
+  disconnect, walau latensi mulai jadi dinding di titik itu.
+
+  | Pemain konkuren | CPU | RSS |
+  | --- | --- | --- |
+  | 150 | 12,6% | 338 MB |
+  | 300 | 18,1% | 376 MB |
+  | 500 | 28,6% | 441 MB |
+
+  Angka di atas hasil load test di staging, bukan janji kapasitas produksi —
+  tapi menunjukkan servernya ringan dan headroom-nya masih lebar.
+- **Jaringan responsif:** TCP blocking sockets dengan ThreadPoolExecutor
+  320 worker dan packet executor pool 32, `TCP_NODELAY` aktif, heartbeat
+  dijawab instan, dan di server produksi Kaleido congestion control
+  BBR + fq menyala.
+- **Operasional yang terpantau:** monitor uptime per menit untuk 5 layanan,
+  halaman status publik dengan riwayat 48 slot/24 jam, kartu insiden dan
+  riwayat insiden, system usage, serta dashboard aktivitas pemain (online
+  sekarang, peak harian/mingguan, chart per jam dan per hari, sampling
+  60 detik).
+- **Restart yang aman:** prosedur backup + `save` sebelum restart,
+  session takeover saat login ganda, dan gacha lock anti race condition.
+
+### Fitur yang kami tambahkan
+
+- **Panel admin web lengkap** bergaya pastel neubrutalism, ramah HP
+  (tab + bottom nav) dan dwibahasa Indonesia/Inggris: dashboard, kelola
+  pemain (kick/ban/mute), give item dan mail dengan pencarian item
+  bergambar thumbnail (9.822 item terpetakan), editor banner gacha
+  51 banner, pengumuman, console aman whitelist, ganti password, dengan
+  login PBKDF2 + lockout + CSRF + audit log.
+- **Jembatan chat dua arah** World Chat in-game ↔ Discord, multi-room:
+  pesan in-game tampil di Discord sebagai webhook bernama karakter pemain
+  lengkap dengan PP potret head pilihannya, pesan Discord tampil in-game,
+  webhook yang terhapus dibuat ulang otomatis, dilengkapi anti-loop dan
+  rate limit. Semuanya bisa diatur dari tab Bot di panel admin — bot,
+  token, channel, presence, sampai poster uptime.
+- **Account linking PC ↔ HP mandiri** lewat halaman `/link`: pemain
+  menghubungkan akun HP ke karakter PC-nya sendiri, tanpa perlu bantuan
+  admin.
+- **Dukungan klien Android CN:** dispatch VersionMap per program/resource,
+  bundle `_mobile` untuk avatar, dan jalur proxy bersama aplikasi
+  pendamping Kaleido Open VPN supaya APK asli bisa login ke server privat.
+  Ditambah stiker meme dan 319 emote chat.
+- **Perbaikan gameplay dari feedback tester**, contohnya: commission
+  accept, stamina, Newcomer notice, Garden retrieve/apply scheme, dye 1x,
+  dungeon final box, Daily Desert claimed-tier, World Challenge chest,
+  friend dua arah, replay late-join, dan life-skill cap 2 skill bersamaan.
+
+### Ekosistem Kaleido
+
+KOPS adalah bagian server dari ekosistem Kaleido Open:
+
+- [Kaleido Open Launcher (KOL)](https://github.com/nyanpoketto-kujira/kaleido-open-launcher)
+  — launcher PC untuk masuk ke server.
+- [Kaleido Open VPN (KOV)](https://github.com/nyanpoketto-kujira/kaleido-open-vpn)
+  — aplikasi pendamping Android agar klien CN bisa terhubung.
+
 ---
+
+README asli upstream di bawah ini dipertahankan sebagai referensi deployment
+fondasinya.
 
 # of-ps
 
