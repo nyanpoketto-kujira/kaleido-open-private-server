@@ -1,7 +1,7 @@
 # Kaleido Open Private Server (KOPS)
 
 Server privat OverField yang dipakai komunitas Kaleido
-([nyanpo.my.id](https://nyanpo.my.id)).
+([status server Kaleido](https://admin.nyanpo.my.id/status)).
 
 Proyek ini adalah turunan (fork) dari
 [byzp/of-ps](https://github.com/byzp/of-ps) — terima kasih untuk upstream-nya.
@@ -74,6 +74,50 @@ jadi sebagian fitur masih terus disempurnakan bersama feedback tester.
   dungeon final box, Daily Desert claimed-tier, World Challenge chest,
   friend dua arah, replay late-join, dan life-skill cap 2 skill bersamaan.
 
+### Pembanding dengan upstream (data ukur)
+
+Supaya pembedanya tidak sekadar klaim, kami mengukur KOPS melawan fresh
+clone upstream stock v2 memakai skrip load test, metodologi, dan mesin
+VPS yang sama. Angka KOPS dari staging 28 Nov 2026, angka stock v2 dari
+fresh clone 9 Des 2026; server produksi tidak di-load-test.
+
+| Metrik login | 150 konkuren — KOPS | 150 — stock v2 | 300 konkuren — KOPS | 300 — stock v2 |
+| --- | --- | --- | --- | --- |
+| Login p95 | 1,77 dtk | 12,28 dtk (6,9x lebih lambat) | 2,82 dtk | 13,11 dtk (4,6x lebih lambat) |
+| Login gagal | 0 | 3 | 0 | 104/300 (35%) |
+| CPU rata-rata | 12,6% | 65,8% (5,2x) | 18,1% | 74,8% (4,1x) |
+| RSS maks | 338 MB | 390 MB | 376 MB | 608 MB |
+
+Pada 500 konkuren KOPS masih login p95 4,55 dtk dengan 0 gagal; stock v2
+tidak dites di 500 karena di 300 sudah runtuh. Thread stock membengkak
+menjadi 179 thread pada 150 pemain dan 310 pada 300, dan tidak menyusut
+setelah beban hilang (RSS tetap ~607 MB), sedangkan executor KOPS tetap
+terbatas (session pool 320, packet pool 32).
+
+Di balik angka itu ada perbedaan arsitektur: KOPS memakai blocking socket
++ ThreadPoolExecutor + `TCP_NODELAY` + buffer tuning + resource cache,
+sementara stock v2 memakai asyncio/uvloop + AutoScalingExecutor satu
+thread per task tanpa shrink dan tanpa `TCP_NODELAY`. Catatan adilnya,
+ping idle stock sangat cepat (p50 0,2 ms), tetapi tail-nya meledak di
+bawah beban (p99 ~2,5 dtk, ~9% ping timeout).
+
+| Fitur | KOPS | Upstream |
+| --- | --- | --- |
+| Panel admin web | Ada | Tidak ada di upstream |
+| Status page + monitor uptime | Ada | Tidak ada di upstream |
+| Jembatan chat Discord | Ada | Tidak ada di upstream |
+| Account linking PC ↔ HP | Ada | Tidak ada di upstream |
+| Dukungan Android CN | Ada | Tidak ada di upstream |
+| Editor banner gacha | Ada | Tidak ada di upstream |
+| Dashboard aktivitas pemain | Ada | Tidak ada di upstream |
+| UI dwibahasa ID/EN | Ada | Tidak ada di upstream |
+| Interconnection / KCP antar-server | Ada (nonaktif di produksi Kaleido saat ini) | Ada |
+
+Caveat metodologi: kedua sisi diukur dengan skrip dan parameter ramp
+yang sama di mesin yang sama, tetapi pada tanggal berbeda dan bukan di
+server produksi; angka ini perbandingan beban login, bukan janji
+kapasitas untuk deployment lain.
+
 ### Ekosistem Kaleido
 
 KOPS adalah bagian server dari ekosistem Kaleido Open:
@@ -83,10 +127,76 @@ KOPS adalah bagian server dari ekosistem Kaleido Open:
 - [Kaleido Open VPN (KOV)](https://github.com/nyanpoketto-kujira/kaleido-open-vpn)
   — aplikasi pendamping Android agar klien CN bisa terhubung.
 
+## Deployment KOPS
+
+Bagian ini yang berlaku untuk menjalankan KOPS sekarang. README upstream
+di bawahnya dipertahankan sebagai referensi fondasi saja.
+
+### Prasyarat
+
+- Python 3.11+ (produksi Kaleido memakai 3.13).
+- `protoc` (Protocol Buffers) untuk mengompilasi `proto/net.proto`.
+- Data game `resources/data/` dari rilis upstream
+  [byzp/of-ps](https://github.com/byzp/of-ps) (`data.zip`) — data ini
+  **tidak disertakan** di repo KOPS. `resources/assets/` opsional, hanya
+  perlu bila ingin menyajikan hot-update sendiri.
+
+### Langkah
+
+```bash
+git clone https://github.com/nyanpoketto-kujira/kaleido-open-private-server.git
+cd kaleido-open-private-server
+python3 -m venv venv
+./venv/bin/pip install -r requirements-server.txt
+# opsional, untuk kebutuhan klien/tools: ./venv/bin/pip install -r requirements-client.txt
+protoc --proto_path=proto --python_out=proto proto/net.proto
+# ekstrak data.zip dari rilis upstream sehingga ada folder resources/data/
+```
+
+Sesuaikan `config.py` dengan kebutuhanmu — bawaan KOPS memakai port game
+`11033` dan port HTTP API/dispatch `21000`. Lalu jalankan dari folder
+repo:
+
+```bash
+./venv/bin/python main.py
+```
+
+### Sesudah jalan
+
+Di port HTTP yang sama tersedia:
+
+- Panel admin: `/admin`
+- Status publik: `/status`
+- Account linking PC ↔ HP: `/link`
+
+Password admin awal dibuat otomatis di `~/.config/kaleido-admin.json`
+(mode 600). Segera ganti password-nya lewat panel, dan bila panel diakses
+dari publik taruh di belakang reverse proxy HTTPS.
+
+### Operasional penting
+
+- **Tidak ada autosave berkala** (`IN_MEMORY`): simpan data lewat console
+  `save`, dan berhenti secara graceful dengan Ctrl-C dua kali dalam
+  10 detik.
+- Backup `player.db` sebelum restart atau update.
+- Di Linux, congestion control BBR + qdisc fq opsional untuk latensi yang
+  lebih baik.
+- Klien PC masuk lewat
+  [Kaleido Open Launcher (KOL)](https://github.com/nyanpoketto-kujira/kaleido-open-launcher);
+  klien Android CN lewat
+  [Kaleido Open VPN (KOV)](https://github.com/nyanpoketto-kujira/kaleido-open-vpn)
+  bersama proxy.
+
+## Tautan
+
+- Server Kaleido: [status publik](https://admin.nyanpo.my.id/status)
+- Upstream: [byzp/of-ps](https://github.com/byzp/of-ps)
+- Discord komunitas upstream/Yuu: https://discord.gg/FvsjdMMCY6
+
 ---
 
-README asli upstream di bawah ini dipertahankan sebagai referensi deployment
-fondasinya.
+README asli upstream di bawah ini dipertahankan sebagai referensi fondasi;
+untuk deployment KOPS ikuti bagian **Deployment KOPS** di atas.
 
 # of-ps
 
