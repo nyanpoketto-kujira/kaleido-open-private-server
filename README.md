@@ -1,5 +1,7 @@
 # Kaleido Open Private Server (KOPS)
 
+**Bahasa Indonesia** · [English](README.en.md)
+
 Server privat OverField yang dipakai komunitas Kaleido
 ([status server Kaleido](https://admin.nyanpo.my.id/status)).
 
