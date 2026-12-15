@@ -189,7 +189,9 @@ dari publik taruh di belakang reverse proxy HTTPS.
 
 ## Tautan
 
+- Laman Kaleido (unduh launcher & VPN, cara main): https://kaleido.nyanpo.my.id
 - Server Kaleido: [status publik](https://admin.nyanpo.my.id/status)
+- Discord komunitas Kaleido: https://discord.gg/wHn74QRYVC
 - Upstream: [byzp/of-ps](https://github.com/byzp/of-ps)
 - Discord komunitas upstream/Yuu: https://discord.gg/FvsjdMMCY6
 
