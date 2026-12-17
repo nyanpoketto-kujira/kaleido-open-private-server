@@ -9,7 +9,17 @@
 #   GAME_SERVER_GADGET_IP  = "127.0.0.1"  # domain/IP publik yang dilihat client
 #   GAME_SERVER_GADGET_PORT = 11033       # port game yang dilihat client
 #   SERVER_NAME            = "Kaleido"    # nama server (juga identitas Interconnection)
-#   LINK_OTHER_SERVER      = True         # ikut Interconnection?
+#   LINK_OTHER_SERVER      = True         # buka Interconnection?
+#   LINK_LISTEN            = ("0.0.0.0", 11000)   # port UDP Interconnection
+#   LINK_POOL              = [("nyanpo.my.id", 11000)]  # node tujuan (host, port)
+#   # Mode aktif: alamat publik diumumkan, server lain bisa menghubungi
+#   # langsung (perlu UDP terbuka/ter-forward):
+#   SELF_ADDR              = ("domain-atau-ip-publik", 11000)
+#   SELF_ADDR_IS_PUBLIC    = True
+#   # Mode pasif (disarankan untuk NAT/shared-IP): tidak diumumkan, server
+#   # ini yang menghubungi node keluar:
+#   # SELF_ADDR            = ("0.0.0.0", 11000)
+#   # SELF_ADDR_IS_PUBLIC  = False
 #   RES_URL                = "http://nyanpo.my.id:30035/Resources"
 #       # Resource update in-game di-redirect ke resource server ini
 #       # sampai client bisa dimainkan; assets besar tidak perlu

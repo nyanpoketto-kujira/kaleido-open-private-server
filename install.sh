@@ -7,7 +7,9 @@
 # Mode non-interaktif (untuk tes/otomasi), semua lewat env atau flag:
 #   KALEIDO_LANG=id|en KALEIDO_SERVER_NAME=... KALEIDO_PUBLIC_HOST=...
 #   KALEIDO_GAME_PORT=11033 KALEIDO_API_PORT=21000 KALEIDO_ADMIN_PORT=21110
-#   KALEIDO_LINK=yes|no KALEIDO_INSTALL_DIR=~/kaleido-server
+#   KALEIDO_LINK=yes|no KALEIDO_LINK_MODE=active|passive
+#   KALEIDO_LINK_NODE=nyanpo.my.id:11000 KALEIDO_LINK_PORT=11000
+#   KALEIDO_INSTALL_DIR=~/kaleido-server
 #   KALEIDO_RESOURCE_URL=http://nyanpo.my.id:30035/Resources
 #   KALEIDO_REPO_URL=https://github.com/nyanpoketto-kujira/kaleido-open-private-server.git
 # Flag: --help --dry-run --yes --no-systemd --no-venv --force-config
@@ -15,6 +17,7 @@ set -euo pipefail
 
 REPO_URL="${KALEIDO_REPO_URL:-https://github.com/nyanpoketto-kujira/kaleido-open-private-server.git}"
 DEFAULT_RESOURCE_URL="http://nyanpo.my.id:30035/Resources"
+DEFAULT_LINK_NODE="nyanpo.my.id:11000"
 DRY_RUN=0; ASSUME_YES=0; USE_SYSTEMD=1; USE_VENV=1; FORCE_CONFIG=0
 for arg in "$@"; do
   case "$arg" in
@@ -27,7 +30,9 @@ Flags: --dry-run (tampilkan rencana saja) --yes (tanpa tanya, pakai env/default)
        --no-systemd --no-venv --force-config (tulis ulang config.py)
 Env:   KALEIDO_LANG=id|en KALEIDO_SERVER_NAME KALEIDO_PUBLIC_HOST
        KALEIDO_GAME_PORT KALEIDO_API_PORT KALEIDO_ADMIN_PORT
-       KALEIDO_LINK=yes|no KALEIDO_INSTALL_DIR KALEIDO_RESOURCE_URL KALEIDO_REPO_URL
+       KALEIDO_LINK=yes|no KALEIDO_LINK_MODE=active|passive
+       KALEIDO_LINK_NODE=host:port KALEIDO_LINK_PORT=11000
+       KALEIDO_INSTALL_DIR KALEIDO_RESOURCE_URL KALEIDO_REPO_URL
 EOF
       exit 0 ;;
     --dry-run) DRY_RUN=1 ;;
@@ -93,6 +98,17 @@ ask() {
   printf -v "$var" '%s' "$ans"
 }
 
+# ask_force: seperti ask, tapi tetap bertanya walau variabel sudah terisi
+# default (untuk pertanyaan lanjutan yang harus bisa diubah operator).
+ask_force() {
+  local var="$1" pid="$2" pen="$3" def="$4" ans=""
+  if [ "$ASSUME_YES" = 1 ] || [ -z "$TTY_IN" ]; then printf -v "$var" '%s' "$def"; return 0; fi
+  prompt_out "$(printf '%s [%s]: ' "$(t "$pid" "$pen")" "$def")"
+  prompt_read ans
+  [ -z "$ans" ] && ans="$def"
+  printf -v "$var" '%s' "$ans"
+}
+
 if [ -z "$TTY_IN" ] && [ "$ASSUME_YES" != 1 ]; then
   say "$(t 'Tidak ada terminal interaktif (/dev/tty) - lanjut non-interaktif dengan nilai default/env.' 'No interactive terminal (/dev/tty) - continuing non-interactively with defaults/env.')"
 fi
@@ -121,6 +137,9 @@ GAME_PORT="${KALEIDO_GAME_PORT:-}"
 API_PORT="${KALEIDO_API_PORT:-}"
 ADMIN_PORT="${KALEIDO_ADMIN_PORT:-}"
 LINK="${KALEIDO_LINK:-}"
+LINK_MODE="${KALEIDO_LINK_MODE:-}"
+LINK_NODE="${KALEIDO_LINK_NODE:-}"
+LINK_PORT="${KALEIDO_LINK_PORT:-}"
 INSTALL_DIR="${KALEIDO_INSTALL_DIR:-}"
 RESOURCE_URL="${KALEIDO_RESOURCE_URL:-}"
 
@@ -129,11 +148,56 @@ ask PUBLIC_HOST "Domain/IP publik server ini" "Public domain/IP of this server" 
 ask GAME_PORT "Port game (TCP)" "Game port (TCP)" "11033"
 ask API_PORT "Port API/dispatch (HTTP)" "API/dispatch port (HTTP)" "21000"
 ask ADMIN_PORT "Port admin panel" "Admin panel port" "21110"
-ask LINK "Ikut Interconnection (ketemu pemain server lain)? yes/no" "Join Interconnection (meet players from other servers)? yes/no" "yes"
+say ""
+say "$(t 'Interconnection menghubungkan server ini dengan server lain:' 'Interconnection connects this server with other servers:')"
+say "$(t 'pemain dari server berbeda bisa bertemu di scene yang sama.' 'players from different servers can meet in the same scene.')"
+ask LINK "Buka Interconnection? yes/no" "Open Interconnection? yes/no" "yes"
+case "$LINK" in y|yes|ya|true|1) LINK=yes ;; *) LINK=no ;; esac
+if [ "$LINK" = yes ]; then
+  say ""
+  say "$(t 'Mode Interconnection:' 'Interconnection mode:')"
+  say "$(t '  aktif  - alamat server ini diumumkan ke jaringan, server lain' '  active  - this server address is announced to the network, other')"
+  say "$(t '           bisa menghubungi langsung. Perlu port UDP Interconnection' '           servers can connect directly. Needs the Interconnection')"
+  say "$(t '           terbuka/ter-forward ke mesin ini.' '           UDP port open/forwarded to this machine.')"
+  say "$(t '  pasif  - server ini yang menghubungi node, alamatnya tidak' '  passive - this server connects out to the node and its address is')"
+  say "$(t '           diumumkan. Cocok untuk VPS NAT/shared-IP atau bila port' '           not announced. Best for NAT/shared-IP VPS or when the UDP')"
+  say "$(t '           UDP tidak bisa dibuka; tetap bisa ketemu pemain lain' '           port cannot be opened; you still meet other players')"
+  say "$(t '           lewat node yang terhubung. (disarankan)' '           through the connected node. (recommended)')"
+  while :; do
+    if [ -n "$LINK_MODE" ]; then _m="$LINK_MODE"; LINK_MODE=""
+    else ask_force _m "Mode aktif atau pasif? active/passive" "Active or passive mode? active/passive" "passive"; fi
+    case "$_m" in
+      aktif|active|a) LINK_MODE=active; break ;;
+      pasif|passive|p) LINK_MODE=passive; break ;;
+      *) if [ "$ASSUME_YES" = 1 ] || [ -z "$TTY_IN" ]; then die "$(t "KALEIDO_LINK_MODE harus active atau passive: $_m" "KALEIDO_LINK_MODE must be active or passive: $_m")"; fi
+         say "$(t 'Jawab active atau passive ya.' 'Please answer active or passive.')" ;;
+    esac
+  done
+  while :; do
+    if [ -n "$LINK_NODE" ]; then _n="$LINK_NODE"; LINK_NODE=""
+    else ask_force _n "URL node Interconnection (host:port)" "Interconnection node URL (host:port)" "$DEFAULT_LINK_NODE"; fi
+    _n="${_n#udp://}"; _n="${_n%/}"
+    case "$_n" in
+      *:*)
+        _nh="${_n%:*}"; _np="${_n##*:}"
+        case "$_np" in ''|*[!0-9]*) _np="" ;; esac
+        case "$_nh" in ''|*[!A-Za-z0-9._-]*) _nh="" ;; esac
+        if [ -n "$_nh" ] && [ -n "$_np" ] && [ "$_np" -ge 1 ] && [ "$_np" -le 65535 ]; then
+          LINK_NODE="$_nh:$_np"; LINK_NODE_HOST="$_nh"; LINK_NODE_PORT="$_np"; break
+        fi ;;
+    esac
+    if [ "$ASSUME_YES" = 1 ] || [ -z "$TTY_IN" ]; then
+      die "$(t "URL node tidak valid (harus host:port): $_n" "Invalid node URL (must be host:port): $_n")"
+    fi
+    say "$(t 'URL node harus host:port, contoh nyanpo.my.id:11000.' 'Node URL must be host:port, e.g. nyanpo.my.id:11000.')"
+  done
+  ask LINK_PORT "Port UDP Interconnection di mesin ini" "Interconnection UDP port on this machine" "11000"
+else
+  LINK_MODE=""; LINK_NODE=""; LINK_NODE_HOST=""; LINK_NODE_PORT=""; LINK_PORT="${LINK_PORT:-11000}"
+fi
 ask INSTALL_DIR "Folder instalasi" "Install folder" "$HOME/kaleido-server"
 ask RESOURCE_URL "URL resource in-game (redirect, kosongkan = server Kaleido)" "In-game resource URL (redirect, empty = Kaleido server)" "$DEFAULT_RESOURCE_URL"
 [ -z "$RESOURCE_URL" ] && RESOURCE_URL="$DEFAULT_RESOURCE_URL"
-case "$LINK" in y|yes|ya|true|1) LINK=yes ;; *) LINK=no ;; esac
 
 # --- validasi port / port validation ------------------------------------------
 check_port() { # name value
@@ -160,12 +224,34 @@ check_port admin "$ADMIN_PORT"
 if [ "$GAME_PORT" = "$API_PORT" ] || [ "$GAME_PORT" = "$ADMIN_PORT" ] || [ "$API_PORT" = "$ADMIN_PORT" ]; then
   die "$(t 'Port game/API/admin harus berbeda.' 'Game/API/admin ports must differ.')"
 fi
+if [ "$LINK" = yes ]; then
+  case "$LINK_PORT" in ''|*[!0-9]*) die "$(t "Port UDP Interconnection tidak valid: $LINK_PORT" "Invalid Interconnection UDP port: $LINK_PORT")" ;; esac
+  if [ "$LINK_PORT" -lt 1024 ] || [ "$LINK_PORT" -gt 65535 ]; then
+    die "$(t "Port UDP Interconnection harus 1024-65535: $LINK_PORT" "Interconnection UDP port must be 1024-65535: $LINK_PORT")"
+  fi
+  if [ "$DRY_RUN" != 1 ]; then
+    python3 - "$LINK_PORT" <<'PYEOF' || die "$(t "Port UDP Interconnection ($LINK_PORT) sudah dipakai proses lain. Pilih port lain." "Interconnection UDP port ($LINK_PORT) is already in use. Pick another port.")"
+import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.bind(("0.0.0.0", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+finally:
+    s.close()
+PYEOF
+  fi
+fi
 
 say ""
 say "$(t 'Rencana:' 'Plan:')"
 say "  $(t 'Server' 'Server')        : $SERVER_NAME @ $PUBLIC_HOST"
 say "  $(t 'Port' 'Ports')          : game=$GAME_PORT api=$API_PORT admin=$ADMIN_PORT"
-say "  Interconnection: $LINK"
+if [ "$LINK" = yes ]; then
+  say "  Interconnection: yes ($LINK_MODE, node $LINK_NODE, UDP $LINK_PORT)"
+else
+  say "  Interconnection: no"
+fi
 say "  $(t 'Folder' 'Folder')        : $INSTALL_DIR"
 say "  Resource       : $RESOURCE_URL $(t '(redirect, tidak diunduh)' '(redirect, not downloaded)')"
 say "  Source         : $REPO_URL"
@@ -202,12 +288,16 @@ fi
 # kunci yang relevan saja. Jalan ulang tidak menimpa config yang sudah ada
 # (kecuali --force-config), supaya setting operator tidak hilang.
 MARKER=".kaleido-installed"
+CONFIG_KEPT=0
 if [ -f "$MARKER" ] && [ "$FORCE_CONFIG" != 1 ]; then
+  CONFIG_KEPT=1
   say "$(t 'Config yang ada dipertahankan (pakai --force-config untuk menulis ulang).' 'Existing config kept (use --force-config to rewrite).')"
 else
   cp config.py "config.py.bak-$(date +%Y%m%d%H%M%S)" 2>/dev/null || true
   SERVER_NAME="$SERVER_NAME" PUBLIC_HOST="$PUBLIC_HOST" GAME_PORT="$GAME_PORT" \
-  API_PORT="$API_PORT" LINK="$LINK" RESOURCE_URL="$RESOURCE_URL" \
+  API_PORT="$API_PORT" LINK="$LINK" LINK_MODE="$LINK_MODE" \
+  LINK_NODE_HOST="$LINK_NODE_HOST" LINK_NODE_PORT="$LINK_NODE_PORT" \
+  LINK_PORT="$LINK_PORT" RESOURCE_URL="$RESOURCE_URL" \
   python3 - <<'PY'
 import os, re
 src = open("config.py", encoding="utf-8").read()
@@ -223,6 +313,20 @@ src = set_key(src, "GAME_SERVER_GADGET_PORT", os.environ["GAME_PORT"])
 src = set_key(src, "GAME_SERVER_GADGET_IP", repr(os.environ["PUBLIC_HOST"]))
 src = set_key(src, "SERVER_NAME", repr(os.environ["SERVER_NAME"]))
 src = set_key(src, "LINK_OTHER_SERVER", "True" if link else "False")
+# Interconnection: server selalu listen UDP dan menghubungi LINK_POOL.
+# Mode aktif = alamat publik diumumkan (SELF_ADDR_IS_PUBLIC) sehingga server
+# lain bisa menghubungi langsung; mode pasif = tidak diumumkan, kita yang
+# menghubungi node keluar (aman di NAT/shared-IP).
+link_port = int(os.environ["LINK_PORT"])
+active = link and os.environ.get("LINK_MODE") == "active"
+src = set_key(src, "LINK_LISTEN", repr(("0.0.0.0", link_port)))
+src = set_key(src, "SELF_ADDR", repr((os.environ["PUBLIC_HOST"] if active else "0.0.0.0", link_port)))
+src = set_key(src, "SELF_ADDR_IS_PUBLIC", "True" if active else "False")
+if link:
+    pool = "[(%r, %d)]" % (os.environ["LINK_NODE_HOST"], int(os.environ["LINK_NODE_PORT"]))
+    pat = re.compile(r"^(\s*)LINK_POOL\s*=\s*\[.*?\]", re.M | re.S)
+    if pat.search(src):
+        src = pat.sub(lambda m: f"{m.group(1)}LINK_POOL = {pool}", src, count=1)
 # Resource in-game: redirect ke resource server (default Kaleido), bukan unduh assets.
 src = set_key(src, "RES_URL", repr(os.environ["RESOURCE_URL"]))
 open("config.py", "w", encoding="utf-8").write(src)
@@ -312,6 +416,10 @@ fi
 # --- ringkasan ----------------------------------------------------------------------
 say ""
 say "== $(t 'Selesai' 'Done') =="
+if [ "$CONFIG_KEPT" = 1 ]; then
+  say "  $(t 'Catatan: config lama dipertahankan, jawaban barusan tidak ditulis' 'Note: existing config was kept, the answers just given were not')"
+  say "  $(t 'ke config.py (pakai --force-config untuk menulis ulang).' 'written to config.py (use --force-config to rewrite).')"
+fi
 say "  Dispatch (launcher): http://$PUBLIC_HOST:$API_PORT"
 say "  Game gate          : $PUBLIC_HOST:$GAME_PORT"
 say "  Admin panel        : http://127.0.0.1:$ADMIN_PORT  $(t '(lokal saja, tidak terbuka ke publik)' '(local only, not exposed publicly)')"
@@ -319,6 +427,16 @@ say "    $(t 'Dari komputermu, buat tunnel SSH dulu:' 'From your computer, open 
 say "      ssh -L $ADMIN_PORT:127.0.0.1:$ADMIN_PORT $(t 'user@server-kamu' 'user@your-server')"
 say "    $(t "lalu buka http://127.0.0.1:$ADMIN_PORT di browser." "then open http://127.0.0.1:$ADMIN_PORT in your browser.")"
 say "  Admin password     : $ADMIN_PASS  ($ADMIN_NOTE)"
+if [ "$LINK" = yes ]; then
+  say "  Interconnection    : $LINK_MODE, node $LINK_NODE, UDP $LINK_PORT"
+  if [ "$LINK_MODE" = active ]; then
+    say "    $(t "Mode aktif: pastikan UDP $LINK_PORT terbuka/ter-forward ke mesin ini," "Active mode: make sure UDP $LINK_PORT is open/forwarded to this machine,")"
+    say "    $(t 'supaya server lain bisa menghubungi langsung.' 'so other servers can connect directly.')"
+  else
+    say "    $(t 'Mode pasif: tidak perlu membuka port UDP masuk; server ini' 'Passive mode: no inbound UDP port needed; this server connects')"
+    say "    $(t 'menghubungi node keluar. Pastikan UDP keluar tidak diblokir.' 'out to the node. Make sure outbound UDP is not blocked.')"
+  fi
+fi
 say "  Resource           : $RESOURCE_URL"
 say "    $(t 'Resource update in-game diarahkan ke resource server di atas sampai' 'In-game resource updates are redirected to the resource server above')"
 say "    $(t 'client bisa dimainkan; assets besar tidak diunduh ke mesin ini.' 'until the client is playable; large assets are not downloaded here.')"

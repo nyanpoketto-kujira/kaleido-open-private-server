@@ -9,8 +9,16 @@ curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-pri
 ```
 
 Installer akan bertanya bahasa (Indonesia/English), lalu nama server,
-domain/IP publik, port game/API/admin, dan mau ikut Interconnection atau
-tidak. Source diambil dari GitHub, config dan password admin awal dibuatkan,
+domain/IP publik, port game/API/admin, dan soal Interconnection:
+mau dibuka atau tidak (pemain dari server berbeda bisa bertemu di scene
+yang sama), mode aktif atau pasif, URL node-nya, dan port UDP-nya.
+Mode **aktif**: alamat servermu diumumkan ke jaringan dan server lain
+bisa menghubungi langsung — perlu port UDP Interconnection
+terbuka/ter-forward ke mesinmu. Mode **pasif** (disarankan untuk VPS
+NAT/shared-IP): servermu yang menghubungi node keluar dan alamatnya
+tidak diumumkan, jadi tidak perlu membuka port UDP masuk. URL node
+default-nya node Kaleido `nyanpo.my.id:11000`, boleh diganti node lain.
+Source diambil dari GitHub, config dan password admin awal dibuatkan,
 service systemd user dipasang.
 Panel admin hanya lokal (127.0.0.1): dari komputermu buat tunnel
 `ssh -L 21110:127.0.0.1:21110 user@server-kamu`, lalu buka
@@ -41,9 +49,17 @@ curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-pri
 ```
 
 The installer asks for a language (Indonesia/English), then server name,
-public domain/IP, game/API/admin ports, and whether to join
-Interconnection. Source comes from GitHub, config and an initial admin
-password are generated, and a systemd user service is installed.
+public domain/IP, game/API/admin ports, and about Interconnection:
+whether to open it (players from different servers can meet in the same
+scene), active or passive mode, the node URL, and the UDP port.
+**Active** mode announces your server address to the network so other
+servers can connect directly — the Interconnection UDP port must be
+open/forwarded to your machine. **Passive** mode (recommended for
+NAT/shared-IP VPS) connects out to the node without announcing your
+address, so no inbound UDP port is needed. The default node URL is the
+Kaleido node `nyanpo.my.id:11000`; you can point it at another node.
+Source comes from GitHub, config and an initial admin password are
+generated, and a systemd user service is installed.
 The admin panel is local-only (127.0.0.1): from your computer open
 `ssh -L 21110:127.0.0.1:21110 user@your-server`, then visit
 http://127.0.0.1:21110 — the initial password printed by the installer
