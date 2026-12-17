@@ -1,0 +1,16 @@
+[Unit]
+Description=Kaleido Open Private Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Ganti path dan port admin sesuai instalasi (installer menulis unit ini otomatis).
+WorkingDirectory=%h/kaleido-server
+Environment=OF_ADMIN_PORT=21110
+ExecStart=%h/kaleido-server/venv/bin/python %h/kaleido-server/main.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
