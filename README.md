@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/assets/banner.svg" alt="Kaleido Open Private Server" width="100%"></p>
+
 # Kaleido Open Private Server (KOPS)
 
 Server privat OverField yang dipakai komunitas Kaleido
