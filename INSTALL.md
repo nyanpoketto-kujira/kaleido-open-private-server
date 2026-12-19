@@ -56,6 +56,43 @@ pemain yang sudah ada tidak ditimpa.
 Tanpa tanya (otomasi): `KALEIDO_LANG=id KALEIDO_SERVER_NAME=... bash install.sh --yes`
 Lihat `bash install.sh --help`.
 
+## Menjalankan server
+
+### Linux
+
+Installer memasang service systemd user bernama `kaleido-server`:
+
+```bash
+systemctl --user start kaleido-server     # nyalakan
+systemctl --user restart kaleido-server   # restart
+systemctl --user stop kaleido-server      # matikan
+systemctl --user status kaleido-server    # cek status
+journalctl --user -u kaleido-server -f    # lihat log
+```
+
+### Windows
+
+Di folder instalasi ada dua script:
+
+```powershell
+.\start-kaleido.ps1   # nyalakan
+.\stop-kaleido.ps1    # matikan
+```
+
+Restart = jalankan stop lalu start lagi. Autostart lewat Scheduled
+Task saat login, jadi sesudah PC menyala dan kamu login, server jalan
+sendiri.
+
+### Penting: matikan dengan bersih
+
+Selalu matikan server lewat perintah stop di atas, **jangan kill
+paksa** (Task Manager / `kill -9`). Data pemain disimpan saat server
+mati bersih; kill paksa bisa menghilangkan progres sejak penyimpanan
+terakhir. Autosave berkala 60 detik saat ini baru ada di staging
+Kaleido dan belum tentu ada di server hasil installer — anggap stop
+bersih sebagai cara simpan yang pasti. Backup `player.db` sebelum
+restart untuk update.
+
 ## English
 
 One command (Linux):
@@ -111,6 +148,42 @@ and player data are kept.
 
 Non-interactive: `KALEIDO_LANG=en KALEIDO_SERVER_NAME=... bash install.sh --yes`
 See `bash install.sh --help`.
+
+## Running the server
+
+### Linux
+
+The installer sets up a systemd user service named `kaleido-server`:
+
+```bash
+systemctl --user start kaleido-server     # start
+systemctl --user restart kaleido-server   # restart
+systemctl --user stop kaleido-server      # stop
+systemctl --user status kaleido-server    # status
+journalctl --user -u kaleido-server -f    # logs
+```
+
+### Windows
+
+The install folder contains two scripts:
+
+```powershell
+.\start-kaleido.ps1   # start
+.\stop-kaleido.ps1    # stop
+```
+
+Restart = run stop, then start again. Autostart uses a Scheduled Task
+at logon, so after the PC boots and you log in, the server starts by
+itself.
+
+### Important: shut down cleanly
+
+Always stop the server with the commands above — **do not force-kill**
+it (Task Manager / `kill -9`). Player data is saved on clean shutdown;
+a force-kill can lose progress since the last save. The 60-second
+periodic autosave currently exists only on Kaleido staging and may not
+be in an installer-built server yet — treat a clean stop as the
+reliable save. Back up `player.db` before restarting for an update.
 
 ## Catatan mesin bersih (18 Des 2026)
 

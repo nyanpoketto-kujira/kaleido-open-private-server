@@ -211,6 +211,41 @@ Dua hal yang berbeda, jangan tertukar:
 - **Patch update server** adalah update tambahan di sisi server, dan itu
   tanggung jawab masing-masing operator server sendiri — bukan Kaleido.
 
+### Menjalankan server / Running the server
+
+Linux (service systemd user `kaleido-server`):
+
+```bash
+systemctl --user start kaleido-server     # nyalakan / start
+systemctl --user restart kaleido-server   # restart
+systemctl --user stop kaleido-server      # matikan / stop
+systemctl --user status kaleido-server    # cek status / status
+journalctl --user -u kaleido-server -f    # log
+```
+
+Windows (di folder instalasi / in the install folder):
+
+```powershell
+.\start-kaleido.ps1   # nyalakan / start
+.\stop-kaleido.ps1    # matikan / stop
+```
+
+Restart Windows = stop lalu start lagi; autostart lewat Scheduled
+Task saat login. / Windows restart = stop, then start again; autostart
+via a Scheduled Task at logon.
+
+**Matikan selalu dengan bersih, jangan kill paksa** (Task Manager /
+`kill -9`): data pemain disimpan saat server mati bersih, kill paksa
+bisa menghilangkan progres sejak penyimpanan terakhir. Autosave 60
+detik saat ini baru ada di staging Kaleido. Backup `player.db`
+sebelum restart untuk update. / **Always shut down cleanly, never
+force-kill**: player data is saved on clean shutdown. The 60-second
+autosave currently exists only on Kaleido staging. Back up
+`player.db` before restarting for an update.
+
+Panduan lengkap / Full guide: [INSTALL.md](INSTALL.md) dan
+[Wiki Kaleido](https://wiki.nyanpo.my.id).
+
 ### Sesudah jalan / After it runs
 
 Di port HTTP API tersedia:
