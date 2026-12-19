@@ -2,11 +2,27 @@
 
 ## Bahasa Indonesia
 
-Satu perintah:
+Satu perintah (Linux):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.sh | bash
 ```
+
+Satu perintah (Windows, di PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.ps1 | iex
+```
+
+Installer Windows setara versi Linux: pertanyaan yang sama dwibahasa,
+Python/git dicoba dipasang lewat winget bila belum ada, `net_pb2`
+dikompilasi otomatis, data game diunduh, modul KCP dicoba dibangun
+(perlu Visual Studio Build Tools workload "Desktop development with
+C++"; hasilnya dilaporkan terang-terangan). Bedanya: tidak ada
+systemd — start/stop lewat `start-kaleido.ps1` / `stop-kaleido.ps1`
+di folder instalasi, autostart lewat Scheduled Task saat login, dan
+aturan firewall dibuka otomatis hanya bila PowerShell jalan sebagai
+admin (kalau tidak, perintahnya dicetak untuk dijalankan sendiri).
 
 Installer akan bertanya bahasa (Indonesia/English), lalu nama server,
 domain/IP publik, port game/API/admin, dan soal Interconnection:
@@ -42,11 +58,27 @@ Lihat `bash install.sh --help`.
 
 ## English
 
-One command:
+One command (Linux):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.sh | bash
 ```
+
+One command (Windows, in PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.ps1 | iex
+```
+
+The Windows installer mirrors the Linux one: same bilingual
+questions, Python/git installed via winget when missing, `net_pb2`
+compiled automatically, game data downloaded, KCP module build
+attempted (needs Visual Studio Build Tools, "Desktop development
+with C++" workload; the result is reported plainly). Differences:
+no systemd — start/stop via `start-kaleido.ps1` / `stop-kaleido.ps1`
+in the install folder, autostart via a Scheduled Task at logon, and
+firewall rules are opened automatically only from an admin
+PowerShell (otherwise the commands are printed for you to run).
 
 The installer asks for a language (Indonesia/English), then server name,
 public domain/IP, game/API/admin ports, and about Interconnection:

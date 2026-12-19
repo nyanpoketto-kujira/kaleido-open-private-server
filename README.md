@@ -15,8 +15,16 @@ disertakan di repo ini.
 **Mau langsung pasang?** Satu perintah, dwibahasa Indonesia/English —
 panduan lengkapnya di [INSTALL.md](INSTALL.md):
 
+Linux:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.sh | bash
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.ps1 | iex
 ```
 
 ## Kenapa KOPS?
@@ -141,10 +149,19 @@ di bawahnya dipertahankan sebagai referensi fondasi saja.
 
 ### Cara utama: installer satu perintah / One-command installer
 
-Syarat / Requirements: Linux, Python 3.11+, git.
+Syarat / Requirements: Linux atau Windows, Python 3.11+, git
+(di Windows installer mencoba memasangnya lewat winget bila belum ada).
+
+Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.sh | bash
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.ps1 | iex
 ```
 
 Installer dwibahasa (Indonesia/English) dan interaktif. Yang ditanyakan:
@@ -159,7 +176,11 @@ NAT/shared-IP) menghubungi node keluar tanpa mengumumkan alamat.
 Installer mengambil source dari GitHub, membuatkan config dan password
 admin awal, mengompilasi `proto/net_pb2.py` otomatis, mengunduh data
 game dari rilis upstream, mencoba membangun modul KCP, dan memasang
-service systemd user. Aman dijalankan ulang: config dan data pemain
+service systemd user. Di Windows setaranya: `start-kaleido.ps1` /
+`stop-kaleido.ps1` di folder instalasi plus Scheduled Task saat login
+(bukan systemd); modul KCP perlu Visual Studio Build Tools (workload
+"Desktop development with C++") dan hasilnya dilaporkan installer.
+Aman dijalankan ulang: config dan data pemain
 yang sudah ada tidak ditimpa. Tanpa tanya (otomasi):
 `KALEIDO_LANG=id KALEIDO_SERVER_NAME=... bash install.sh --yes`.
 Panduan lengkap, termasuk catatan mesin bersih: [INSTALL.md](INSTALL.md).
