@@ -11,6 +11,7 @@
 #   KALEIDO_LINK_NODE=nyanpo.my.id:11000 KALEIDO_LINK_PORT=11000
 #   KALEIDO_INSTALL_DIR=~/kaleido-server
 #   KALEIDO_RESOURCE_URL=http://nyanpo.my.id:30035/Resources
+#   KALEIDO_DATA_URL=<url resources.zip> KALEIDO_SKIP_DATA=1 (jangan unduh data game)
 #   KALEIDO_REPO_URL=https://github.com/nyanpoketto-kujira/kaleido-open-private-server.git
 # Flag: --help --dry-run --yes --no-systemd --no-venv --force-config
 set -euo pipefail
@@ -18,6 +19,11 @@ set -euo pipefail
 REPO_URL="${KALEIDO_REPO_URL:-https://github.com/nyanpoketto-kujira/kaleido-open-private-server.git}"
 DEFAULT_RESOURCE_URL="http://nyanpo.my.id:30035/Resources"
 DEFAULT_LINK_NODE="nyanpo.my.id:11000"
+# Data game server (resources/data + swirlnoisetexture) tidak ada di repo
+# (di-gitignore). Sumber resmi upstream: resources.zip di rilis byzp/of-ps.
+DEFAULT_DATA_URL="https://github.com/byzp/of-ps/releases/download/v4.0/resources.zip"
+DATA_URL="${KALEIDO_DATA_URL:-$DEFAULT_DATA_URL}"
+SKIP_DATA="${KALEIDO_SKIP_DATA:-0}"
 DRY_RUN=0; ASSUME_YES=0; USE_SYSTEMD=1; USE_VENV=1; FORCE_CONFIG=0
 for arg in "$@"; do
   case "$arg" in
@@ -33,6 +39,7 @@ Env:   KALEIDO_LANG=id|en KALEIDO_SERVER_NAME KALEIDO_PUBLIC_HOST
        KALEIDO_LINK=yes|no KALEIDO_LINK_MODE=active|passive
        KALEIDO_LINK_NODE=host:port KALEIDO_LINK_PORT=11000
        KALEIDO_INSTALL_DIR KALEIDO_RESOURCE_URL KALEIDO_REPO_URL
+       KALEIDO_DATA_URL KALEIDO_SKIP_DATA=1
 EOF
       exit 0 ;;
     --dry-run) DRY_RUN=1 ;;
@@ -144,7 +151,39 @@ INSTALL_DIR="${KALEIDO_INSTALL_DIR:-}"
 RESOURCE_URL="${KALEIDO_RESOURCE_URL:-}"
 
 ask SERVER_NAME "Nama server" "Server name" "Kaleido"
-ask PUBLIC_HOST "Domain/IP publik server ini" "Public domain/IP of this server" "127.0.0.1"
+# Prefill domain/IP publik: coba IP publik keluar, lalu IP lokal utama.
+# Dulu default-nya 127.0.0.1 diam-diam -> launcher di perangkat lain
+# menerima gate 127.0.0.1 dan tidak bisa connect sama sekali.
+detect_public_host() {
+  local ip=""
+  if [ "$DRY_RUN" != 1 ] && command -v curl >/dev/null; then
+    ip="$(curl -fsS --max-time 3 https://api.ipify.org 2>/dev/null || true)"
+  fi
+  case "$ip" in ''|*[!0-9.]*) ip="" ;; esac
+  if [ -z "$ip" ]; then
+    ip="$(python3 - <<'PY' 2>/dev/null || true
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+try:
+    s.connect(("1.1.1.1", 80)); print(s.getsockname()[0])
+except OSError:
+    pass
+finally:
+    s.close()
+PY
+)"
+  fi
+  case "$ip" in ''|127.*) ip="127.0.0.1" ;; esac
+  printf '%s' "$ip"
+}
+PUBLIC_HOST_DEFAULT="127.0.0.1"
+[ -z "$PUBLIC_HOST" ] && PUBLIC_HOST_DEFAULT="$(detect_public_host)"
+ask PUBLIC_HOST "Domain/IP publik server ini (yang dilihat launcher pemain)" "Public domain/IP of this server (what players' launchers see)" "$PUBLIC_HOST_DEFAULT"
+case "$PUBLIC_HOST" in
+  127.*|localhost|::1|10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*)
+    say "$(t "PERINGATAN: $PUBLIC_HOST adalah alamat lokal/private. Launcher di HP/PC lain TIDAK akan bisa connect; isi domain/IP publik bila pemain dari luar LAN." "WARNING: $PUBLIC_HOST is a local/private address. Launchers on other phones/PCs will NOT be able to connect; use a public domain/IP for players outside your LAN.")"
+    ;;
+esac
 ask GAME_PORT "Port game (TCP)" "Game port (TCP)" "11033"
 ask API_PORT "Port API/dispatch (HTTP)" "API/dispatch port (HTTP)" "21000"
 ask ADMIN_PORT "Port admin panel" "Admin panel port" "21110"
@@ -209,6 +248,9 @@ check_port() { # name value
     python3 - "$2" <<'PY' || die "$(t "Port $1 ($2) sudah dipakai proses lain. Pilih port lain." "$1 port ($2) is already in use. Pick another port.")"
 import socket, sys
 s = socket.socket()
+# SO_REUSEADDR: soket TIME_WAIT bekas server yang baru berhenti bukan
+# berarti port dipakai; bind tetap gagal bila ada proses yang listen.
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try:
     s.bind(("0.0.0.0", int(sys.argv[1])))
 except OSError:
@@ -278,9 +320,112 @@ if [ "$USE_VENV" = 1 ]; then
   [ -d venv ] || python3 -m venv venv
   ./venv/bin/pip install -q --upgrade pip
   ./venv/bin/pip install -q -r requirements-server.txt
+  # setuptools: build KCP; httpx: tools/login_patch_test.py (TestClient).
+  # Dulu keduanya tidak ada -> build KCP & tooling dev gagal ModuleNotFound.
+  ./venv/bin/pip install -q setuptools wheel httpx
   PYBIN="$INSTALL_DIR/venv/bin/python"
 else
   PYBIN="$(command -v python3)"
+fi
+
+# --- proto: net_pb2.py tidak ada di repo (di-gitignore) -----------------------
+# Dulu installer bilang "Selesai" lalu main.py mati ImportError net_pb2.
+# Sekarang: pakai protoc sistem bila ada, kalau tidak pasang grpcio-tools
+# (membawa protoc sendiri) ke venv. Gagal = berhenti dengan pesan jelas.
+if [ ! -f proto/net_pb2.py ]; then
+  say "$(t 'Mengompilasi proto/net.proto -> proto/net_pb2.py ...' 'Compiling proto/net.proto -> proto/net_pb2.py ...')"
+  if command -v protoc >/dev/null; then
+    protoc --proto_path=proto --python_out=proto proto/net.proto \
+      || die "$(t 'protoc gagal mengompilasi proto/net.proto. Periksa versi protoc (perlu yang mendukung proto3) lalu jalankan installer lagi.' 'protoc failed to compile proto/net.proto. Check your protoc version (proto3 support needed) and re-run the installer.')"
+  elif [ "$USE_VENV" = 1 ]; then
+    ./venv/bin/pip install -q grpcio-tools \
+      || die "$(t 'Tidak ada protoc dan grpcio-tools gagal dipasang. Pasang protoc (paket protobuf-compiler) lalu jalankan installer lagi.' 'No protoc and grpcio-tools failed to install. Install protoc (protobuf-compiler package) and re-run the installer.')"
+    "$PYBIN" -m grpc_tools.protoc --proto_path=proto --python_out=proto proto/net.proto \
+      || die "$(t 'Kompilasi net.proto via grpcio-tools gagal. Pasang protoc sistem lalu jalankan installer lagi.' 'Compiling net.proto via grpcio-tools failed. Install system protoc and re-run the installer.')"
+  else
+    die "$(t 'proto/net_pb2.py belum ada dan protoc tidak ditemukan. Pasang protoc (protobuf-compiler) atau jalankan tanpa --no-venv, lalu ulangi installer.' 'proto/net_pb2.py is missing and protoc was not found. Install protoc (protobuf-compiler) or run without --no-venv, then re-run the installer.')"
+  fi
+fi
+"$PYBIN" -c 'from proto import net_pb2' \
+  || die "$(t 'proto/net_pb2.py ada tapi tidak bisa diimpor (versi protobuf tidak cocok?). Hapus proto/net_pb2.py lalu jalankan installer lagi.' 'proto/net_pb2.py exists but cannot be imported (protobuf version mismatch?). Delete proto/net_pb2.py and re-run the installer.')"
+say "$(t 'Proto OK: proto/net_pb2.py bisa diimpor.' 'Proto OK: proto/net_pb2.py imports.')"
+
+# --- data game: resources/data + swirlnoisetexture ----------------------------
+# Keduanya di-gitignore, tidak ikut clone. Dulu server crash
+# FileNotFoundError resources/swirlnoisetexture setelah "Selesai".
+# Sekarang diunduh dari rilis upstream (bisa diganti KALEIDO_DATA_URL,
+# atau KALEIDO_SKIP_DATA=1 bila mau pasang manual). Data yang sudah ada
+# tidak ditimpa. Bila tetap kosong: installer TIDAK bilang selesai dan
+# service tidak dijalankan.
+data_ready() {
+  [ -d resources/data ] && [ -n "$(ls resources/data/*.json 2>/dev/null | head -1)" ] \
+    && [ -d resources/swirlnoisetexture ] && [ -n "$(ls resources/swirlnoisetexture 2>/dev/null | head -1)" ]
+}
+DATA_READY=0
+if data_ready; then
+  DATA_READY=1
+  say "$(t 'Data game OK: resources/data + swirlnoisetexture sudah ada.' 'Game data OK: resources/data + swirlnoisetexture present.')"
+elif [ "$SKIP_DATA" = 1 ]; then
+  say "$(t 'KALEIDO_SKIP_DATA=1: data game tidak diunduh.' 'KALEIDO_SKIP_DATA=1: game data not downloaded.')"
+else
+  say "$(t "Mengunduh data game dari $DATA_URL ..." "Downloading game data from $DATA_URL ...")"
+  if DATA_URL="$DATA_URL" "$PYBIN" - <<'PY'
+import io, os, pathlib, urllib.request, zipfile
+url = os.environ["DATA_URL"]
+req = urllib.request.Request(url, headers={"User-Agent": "kaleido-installer"})
+data = urllib.request.urlopen(req, timeout=120).read()
+zf = zipfile.ZipFile(io.BytesIO(data))
+root = pathlib.Path("resources").resolve()
+for name in zf.namelist():
+    if name.endswith("/"):
+        continue
+    # client_versions.json versi repo jangan ditimpa versi upstream lama
+    if name == "client_versions.json" and (root / name).exists():
+        continue
+    dest = (root / name).resolve()
+    if root not in dest.parents:
+        raise SystemExit(f"unsafe path in zip: {name}")
+    if dest.exists():
+        continue  # data operator yang sudah ada tidak ditimpa
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(zf.read(name))
+print("game data extracted")
+PY
+  then
+    data_ready && DATA_READY=1
+  else
+    say "$(t 'Unduhan data game gagal.' 'Game data download failed.')"
+  fi
+fi
+if [ "$DATA_READY" != 1 ]; then
+  say ""
+  say "$(t 'DATA GAME BELUM ADA: resources/data/*.json dan/atau resources/swirlnoisetexture kosong.' 'GAME DATA MISSING: resources/data/*.json and/or resources/swirlnoisetexture is empty.')"
+  say "$(t "Server TIDAK akan bisa jalan tanpa data ini (crash FileNotFoundError)." "The server will NOT run without this data (FileNotFoundError crash).")"
+  say "$(t "Unduh resources.zip dari $DEFAULT_DATA_URL" "Download resources.zip from $DEFAULT_DATA_URL")"
+  say "$(t "lalu ekstrak ke $INSTALL_DIR/resources/ sehingga ada resources/data/ dan resources/swirlnoisetexture/," "and extract it into $INSTALL_DIR/resources/ so resources/data/ and resources/swirlnoisetexture/ exist,")"
+  say "$(t 'kemudian jalankan installer ini lagi (aman diulang).' 'then re-run this installer (safe to repeat).')"
+fi
+
+# --- KCP (Interconnection) ------------------------------------------------------
+# Dulu: tidak dibangun, Interconnection mati diam-diam (satu baris WARNING).
+# Sekarang dicoba dibangun dan hasilnya dilaporkan terang-terangan.
+KCP_STATUS="$(t 'tidak dicek (Interconnection mati)' 'not checked (Interconnection off)')"
+if [ "$LINK" = yes ]; then
+  if "$PYBIN" -c 'from utils.kcp import _kcp' 2>/dev/null; then
+    KCP_STATUS="$(t 'OK (sudah terbangun)' 'OK (already built)')"
+  elif command -v cc >/dev/null && { command -v c++ >/dev/null || command -v g++ >/dev/null; }; then
+    say "$(t 'Membangun modul KCP untuk Interconnection ...' 'Building the KCP module for Interconnection ...')"
+    if "$PYBIN" utils/kcp/setup.py build_ext --inplace > /tmp/kaleido-kcp-build.log 2>&1 \
+       && "$PYBIN" -c 'from utils.kcp import _kcp' 2>/dev/null; then
+      KCP_STATUS="$(t 'OK (baru dibangun)' 'OK (just built)')"
+    else
+      KCP_STATUS="$(t 'GAGAL dibangun - Interconnection TIDAK akan jalan (lihat /tmp/kaleido-kcp-build.log)' 'BUILD FAILED - Interconnection will NOT work (see /tmp/kaleido-kcp-build.log)')"
+      tail -n 15 /tmp/kaleido-kcp-build.log >&2 || true
+    fi
+  else
+    KCP_STATUS="$(t 'GAGAL: compiler C/C++ tidak ada - Interconnection TIDAK akan jalan. Pasang gcc g++ python3-dev lalu jalankan installer lagi.' 'FAILED: no C/C++ compiler - Interconnection will NOT work. Install gcc g++ python3-dev and re-run the installer.')"
+  fi
+  say "KCP: $KCP_STATUS"
 fi
 
 # --- config ---------------------------------------------------------------------
@@ -373,15 +518,31 @@ print(password)
 PY
 )"
 if [ -n "$ADMIN_PASS" ]; then
-  ADMIN_NOTE="$(t 'password admin awal - simpan sekarang, ganti setelah login pertama' 'initial admin password - save it now, change after first login')"
+  ADMIN_NOTE="$(t 'password awal panel admin WEB (/admin) - simpan sekarang, ganti setelah login pertama' 'initial WEB admin panel (/admin) password - save it now, change after first login')"
 else
-  ADMIN_PASS="$(t '(sudah diganti; pakai password admin kamu yang sekarang)' '(already changed; use your current admin password)')"
+  ADMIN_PASS="$(t '(sudah diganti; pakai password admin web kamu yang sekarang)' '(already changed; use your current web admin password)')"
   ADMIN_NOTE="~/.config/kaleido-admin.json"
+fi
+# Admin KEDUA yang berbeda: panel token lokal (admin_panel.py) memakai
+# Bearer token di ~/.config/ofps-admin/token, BUKAN password di atas.
+# Dulu installer hanya mencetak password web tapi menunjuk ke port token
+# -> operator selalu 401. Sekarang token dibuatkan sekalian (0600, format
+# sama dengan yang dibuat server) dan keduanya dilabeli jelas.
+ADMIN_TOKEN_FILE="$HOME/.config/ofps-admin/token"
+ADMIN_TOKEN_NEW=0
+if [ ! -s "$ADMIN_TOKEN_FILE" ]; then
+  mkdir -p "$(dirname "$ADMIN_TOKEN_FILE")"
+  chmod 700 "$(dirname "$ADMIN_TOKEN_FILE")" 2>/dev/null || true
+  ( umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$ADMIN_TOKEN_FILE" )
+  chmod 600 "$ADMIN_TOKEN_FILE"
+  ADMIN_TOKEN_NEW=1
 fi
 
 # --- systemd ----------------------------------------------------------------------
 SERVICE_NAME="kaleido-server"
-if [ "$USE_SYSTEMD" = 1 ]; then
+if [ "$DATA_READY" != 1 ]; then
+  say "$(t 'Service TIDAK dipasang/dijalankan karena data game belum ada (lihat di atas).' 'Service NOT installed/started because game data is missing (see above).')"
+elif [ "$USE_SYSTEMD" = 1 ]; then
   UNIT_DIR="$HOME/.config/systemd/user"
   mkdir -p "$UNIT_DIR"
   cat > "$UNIT_DIR/$SERVICE_NAME.service" <<EOF
@@ -415,18 +576,27 @@ fi
 
 # --- ringkasan ----------------------------------------------------------------------
 say ""
-say "== $(t 'Selesai' 'Done') =="
+if [ "$DATA_READY" = 1 ]; then say "== $(t 'Selesai' 'Done') =="; else say "== $(t 'BELUM SIAP - data game belum ada, server belum bisa jalan' 'NOT READY - game data missing, server cannot run yet') =="; fi
 if [ "$CONFIG_KEPT" = 1 ]; then
   say "  $(t 'Catatan: config lama dipertahankan, jawaban barusan tidak ditulis' 'Note: existing config was kept, the answers just given were not')"
   say "  $(t 'ke config.py (pakai --force-config untuk menulis ulang).' 'written to config.py (use --force-config to rewrite).')"
 fi
 say "  Dispatch (launcher): http://$PUBLIC_HOST:$API_PORT"
 say "  Game gate          : $PUBLIC_HOST:$GAME_PORT"
-say "  Admin panel        : http://127.0.0.1:$ADMIN_PORT  $(t '(lokal saja, tidak terbuka ke publik)' '(local only, not exposed publicly)')"
-say "    $(t 'Dari komputermu, buat tunnel SSH dulu:' 'From your computer, open an SSH tunnel first:')"
-say "      ssh -L $ADMIN_PORT:127.0.0.1:$ADMIN_PORT $(t 'user@server-kamu' 'user@your-server')"
-say "    $(t "lalu buka http://127.0.0.1:$ADMIN_PORT di browser." "then open http://127.0.0.1:$ADMIN_PORT in your browser.")"
-say "  Admin password     : $ADMIN_PASS  ($ADMIN_NOTE)"
+say "  $(t 'Admin ada DUA, jangan tertukar:' 'There are TWO different admins, do not mix them up:')"
+say "  1) $(t 'Panel admin WEB' 'WEB admin panel')  : http://$PUBLIC_HOST:$API_PORT/admin"
+say "     $(t 'Password' 'Password')          : $ADMIN_PASS  ($ADMIN_NOTE)"
+say "  2) $(t 'Panel admin TOKEN (lokal saja)' 'TOKEN admin panel (local only)') : http://127.0.0.1:$ADMIN_PORT/admin/"
+say "     $(t 'Dari komputermu, buat tunnel SSH dulu:' 'From your computer, open an SSH tunnel first:')"
+say "       ssh -L $ADMIN_PORT:127.0.0.1:$ADMIN_PORT $(t 'user@server-kamu' 'user@your-server')"
+say "     $(t "lalu buka http://127.0.0.1:$ADMIN_PORT/admin/ di browser." "then open http://127.0.0.1:$ADMIN_PORT/admin/ in your browser.")"
+if [ "$ADMIN_TOKEN_NEW" = 1 ]; then
+  say "     Token             : $(cat "$ADMIN_TOKEN_FILE")  ($(t 'baru dibuat, simpan sekarang; file' 'newly created, save it now; file') ~/.config/ofps-admin/token)"
+else
+  say "     Token             : $(t 'sudah ada, baca dari file' 'already exists, read it from') ~/.config/ofps-admin/token"
+fi
+say "     $(t 'Password web di atas TIDAK berlaku di panel token ini, dan sebaliknya.' 'The web password above does NOT work on this token panel, and vice versa.')"
+if [ "$LINK" = yes ]; then say "  KCP                : $KCP_STATUS"; fi
 if [ "$LINK" = yes ]; then
   say "  Interconnection    : $LINK_MODE, node $LINK_NODE, UDP $LINK_PORT"
   if [ "$LINK_MODE" = active ]; then
@@ -443,4 +613,9 @@ say "    $(t 'client bisa dimainkan; assets besar tidak diunduh ke mesin ini.' '
 say "    $(t 'Ganti RES_URL di config.py bila hosting resource sendiri.' 'Change RES_URL in config.py if you host resources yourself.')"
 say "    $(t 'Patch update server berbeda: itu update tambahan sisi server dan' 'Server patch updates are different: those are extra server-side updates')"
 say "    $(t 'tanggung jawab operator server ini sendiri, bukan Kaleido.' 'and are this server operator'\''s own responsibility, not Kaleido'\''s.')"
-say "  $(t 'Langkah berikutnya: arahkan launcher ke dispatch di atas, login admin, ganti password.' 'Next: point the launcher at the dispatch above, log in to admin, change the password.')"
+if [ "$DATA_READY" = 1 ]; then
+  say "  $(t 'Langkah berikutnya: arahkan launcher ke dispatch di atas, login admin web, ganti password.' 'Next: point the launcher at the dispatch above, log in to the web admin, change the password.')"
+else
+  say "  $(t 'Langkah berikutnya: lengkapi data game (lihat arahan di atas) lalu jalankan installer lagi.' 'Next: add the game data (see instructions above) and re-run the installer.')"
+  exit 1
+fi

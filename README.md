@@ -1,7 +1,5 @@
 # Kaleido Open Private Server (KOPS)
 
-**Bahasa Indonesia** · [English](README.en.md)
-
 Server privat OverField yang dipakai komunitas Kaleido
 ([status server Kaleido](https://admin.nyanpo.my.id/status)).
 
@@ -13,6 +11,13 @@ file [LICENSE](LICENSE) (GNU AGPL v3).
 Catatan: data game (`resources/assets/`, `resources/data/`), database pemain,
 dan file konfigurasi lokal (mis. `resources/android_uid_map.json`) tidak
 disertakan di repo ini.
+
+**Mau langsung pasang?** Satu perintah, dwibahasa Indonesia/English —
+panduan lengkapnya di [INSTALL.md](INSTALL.md):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.sh | bash
+```
 
 ## Kenapa KOPS?
 
@@ -129,12 +134,91 @@ KOPS adalah bagian server dari ekosistem Kaleido Open:
 - [Kaleido Open VPN (KOV)](https://github.com/nyanpoketto-kujira/kaleido-open-vpn)
   — aplikasi pendamping Android agar klien CN bisa terhubung.
 
-## Deployment KOPS
+## Deployment KOPS / Setup
 
 Bagian ini yang berlaku untuk menjalankan KOPS sekarang. README upstream
 di bawahnya dipertahankan sebagai referensi fondasi saja.
 
-### Prasyarat
+### Cara utama: installer satu perintah / One-command installer
+
+Syarat / Requirements: Linux, Python 3.11+, git.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nyanpoketto-kujira/kaleido-open-private-server/main/install.sh | bash
+```
+
+Installer dwibahasa (Indonesia/English) dan interaktif. Yang ditanyakan:
+bahasa, nama server, domain/IP publik, port game/API/admin, dan soal
+**Interconnection** — mau dibuka atau tidak (pemain dari server berbeda
+bisa bertemu di scene yang sama), mode aktif atau pasif, URL node
+(default node Kaleido `nyanpo.my.id:11000`), dan port UDP-nya. Mode
+**aktif** mengumumkan alamat servermu ke jaringan (port UDP harus
+terbuka/ter-forward); mode **pasif** (disarankan untuk VPS
+NAT/shared-IP) menghubungi node keluar tanpa mengumumkan alamat.
+
+Installer mengambil source dari GitHub, membuatkan config dan password
+admin awal, mengompilasi `proto/net_pb2.py` otomatis, mengunduh data
+game dari rilis upstream, mencoba membangun modul KCP, dan memasang
+service systemd user. Aman dijalankan ulang: config dan data pemain
+yang sudah ada tidak ditimpa. Tanpa tanya (otomasi):
+`KALEIDO_LANG=id KALEIDO_SERVER_NAME=... bash install.sh --yes`.
+Panduan lengkap, termasuk catatan mesin bersih: [INSTALL.md](INSTALL.md).
+
+The installer is bilingual (Indonesia/English) and interactive. It asks
+for language, server name, public domain/IP, game/API/admin ports, and
+about **Interconnection** — whether to open it (players from different
+servers can meet in the same scene), active or passive mode, the node
+URL (default Kaleido node `nyanpo.my.id:11000`), and the UDP port.
+**Active** mode announces your server address (the UDP port must be
+open/forwarded); **passive** mode (recommended for NAT/shared-IP VPS)
+connects out without announcing your address. It fetches the source,
+generates config and an initial admin password, compiles
+`proto/net_pb2.py`, downloads the game data, tries to build the KCP
+module, and installs a systemd user service. Safe to re-run. Full guide:
+[INSTALL.md](INSTALL.md).
+
+Port bawaan / Default ports: game `11033`, HTTP API/dispatch `21000`,
+panel admin token lokal `21110` (hanya 127.0.0.1, akses lewat tunnel
+`ssh -L 21110:127.0.0.1:21110 user@server-kamu`).
+
+Dua hal yang berbeda, jangan tertukar:
+
+- **Resource update in-game** diarahkan (redirect) ke resource server
+  Kaleido sampai client yang baru install bisa dimainkan. Assets besar
+  tidak perlu kamu unduh/hosting. Ganti `RES_URL` di `config.py` bila
+  kamu hosting resource sendiri.
+- **Patch update server** adalah update tambahan di sisi server, dan itu
+  tanggung jawab masing-masing operator server sendiri — bukan Kaleido.
+
+### Sesudah jalan / After it runs
+
+Di port HTTP API tersedia:
+
+- Panel admin web: `/admin` (password awal dari installer)
+- Status publik: `/status`
+- Account linking PC ↔ HP: `/link`
+
+Panel admin **token** lokal terpisah di `http://127.0.0.1:<port admin>`
+memakai Bearer token — password web tidak berlaku di sana, dan
+sebaliknya. Segera ganti password admin lewat panel, dan bila panel
+diakses dari publik taruh di belakang reverse proxy HTTPS.
+
+### Operasional penting
+
+- Autosave DB berkala tiap 60 detik; tetap backup `player.db` sebelum
+  restart atau update, dan berhenti secara graceful (Ctrl-C dua kali
+  dalam 10 detik, atau SIGTERM).
+- Di Linux, congestion control BBR + qdisc fq opsional untuk latensi yang
+  lebih baik.
+- Klien PC masuk lewat
+  [Kaleido Open Launcher (KOL)](https://github.com/nyanpoketto-kujira/kaleido-open-launcher);
+  klien Android CN lewat
+  [Kaleido Open VPN (KOV)](https://github.com/nyanpoketto-kujira/kaleido-open-vpn)
+  bersama proxy.
+
+### Cara manual (cadangan) / Manual setup (fallback)
+
+Bila tidak mau memakai installer:
 
 - Python 3.11+ (produksi Kaleido memakai 3.13).
 - `protoc` (Protocol Buffers) untuk mengompilasi `proto/net.proto`.
@@ -142,8 +226,6 @@ di bawahnya dipertahankan sebagai referensi fondasi saja.
   [byzp/of-ps](https://github.com/byzp/of-ps) (`data.zip`) — data ini
   **tidak disertakan** di repo KOPS. `resources/assets/` opsional, hanya
   perlu bila ingin menyajikan hot-update sendiri.
-
-### Langkah
 
 ```bash
 git clone https://github.com/nyanpoketto-kujira/kaleido-open-private-server.git
@@ -153,47 +235,13 @@ python3 -m venv venv
 # opsional, untuk kebutuhan klien/tools: ./venv/bin/pip install -r requirements-client.txt
 protoc --proto_path=proto --python_out=proto proto/net.proto
 # ekstrak data.zip dari rilis upstream sehingga ada folder resources/data/
-```
-
-Sesuaikan `config.py` dengan kebutuhanmu — bawaan KOPS memakai port game
-`11033` dan port HTTP API/dispatch `21000`. Lalu jalankan dari folder
-repo:
-
-```bash
+# sesuaikan config.py (port game 11033, HTTP API/dispatch 21000), lalu:
 ./venv/bin/python main.py
 ```
 
-### Sesudah jalan
-
-Di port HTTP yang sama tersedia:
-
-- Panel admin: `/admin`
-- Status publik: `/status`
-- Account linking PC ↔ HP: `/link`
-
-Password admin awal dibuat otomatis di `~/.config/kaleido-admin.json`
-(mode 600). Segera ganti password-nya lewat panel, dan bila panel diakses
-dari publik taruh di belakang reverse proxy HTTPS.
-
-### Operasional penting
-
-- **Tidak ada autosave berkala** (`IN_MEMORY`): simpan data lewat console
-  `save`, dan berhenti secara graceful dengan Ctrl-C dua kali dalam
-  10 detik.
-- Backup `player.db` sebelum restart atau update.
-- Di Linux, congestion control BBR + qdisc fq opsional untuk latensi yang
-  lebih baik.
-- Klien PC masuk lewat
-  [Kaleido Open Launcher (KOL)](https://github.com/nyanpoketto-kujira/kaleido-open-launcher);
-  klien Android CN lewat
-  [Kaleido Open VPN (KOV)](https://github.com/nyanpoketto-kujira/kaleido-open-vpn)
-  bersama proxy.
-
 ## Tautan
 
-- Laman Kaleido (unduh launcher & VPN, cara main): https://kaleido.nyanpo.my.id
 - Server Kaleido: [status publik](https://admin.nyanpo.my.id/status)
-- Discord komunitas Kaleido: https://discord.gg/wHn74QRYVC
 - Upstream: [byzp/of-ps](https://github.com/byzp/of-ps)
 - Discord komunitas upstream/Yuu: https://discord.gg/FvsjdMMCY6
 

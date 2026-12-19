@@ -79,3 +79,55 @@ and player data are kept.
 
 Non-interactive: `KALEIDO_LANG=en KALEIDO_SERVER_NAME=... bash install.sh --yes`
 See `bash install.sh --help`.
+
+## Catatan mesin bersih (18 Des 2026)
+
+Installer sekarang menuntun sampai server benar-benar bisa jalan, bukan
+cuma bilang "Selesai":
+
+- `proto/net_pb2.py` dikompilasi otomatis (protoc sistem, atau
+  `grpcio-tools` di venv bila protoc tidak ada) dan diverifikasi bisa
+  diimpor. Gagal = installer berhenti dengan pesan jelas.
+- Data game `resources/data/` + `resources/swirlnoisetexture/` tidak ada
+  di repo (di-gitignore). Installer mengunduh `resources.zip` dari rilis
+  upstream byzp/of-ps (ganti dengan `KALEIDO_DATA_URL=...`, atau
+  `KALEIDO_SKIP_DATA=1` untuk pasang manual). Bila data tetap kosong,
+  installer mencetak **BELUM SIAP**, tidak memasang/menjalankan service,
+  dan keluar dengan kode 1 — lengkapi data lalu jalankan installer lagi.
+- Modul KCP untuk Interconnection dicoba dibangun (perlu compiler
+  C/C++, mis. `gcc g++ python3-dev`; `setuptools` dipasang ke venv).
+  Hasilnya dilaporkan di ringkasan; bila gagal, Interconnection tidak
+  akan jalan sampai compiler dipasang dan installer dijalankan lagi.
+- **Admin ada dua, jangan tertukar:** (1) panel admin **web** di
+  `http://<host>:<port API>/admin` memakai password awal dari installer
+  (`~/.config/kaleido-admin.json`); (2) panel admin **token** lokal di
+  `http://127.0.0.1:<port admin>` memakai Bearer token di
+  `~/.config/ofps-admin/token` (dibuatkan installer, dicetak sekali).
+  Password web tidak berlaku di panel token, dan sebaliknya.
+- Domain/IP publik di-prefill IP publik mesin. Bila diisi
+  `127.0.0.1`/alamat private, installer memperingatkan: launcher di
+  HP/PC lain tidak akan bisa connect.
+- Server aman dijalankan tanpa terminal (systemd/nohup/docker):
+  stdin bukan TTY = prompt konsol dimatikan dengan log jelas, server
+  tetap jalan (berhenti lewat SIGTERM).
+- Fitur samakan akun HP (`/api/link-phone`) membaca file akun HP dari
+  env `OF_MOCK_QG_ACCOUNTS` atau `Config.MOCK_QG_ACCOUNTS_PATH`
+  (default `~/mock-qg/data/accounts.json`). Bila file tidak ada,
+  endpoint membalas pesan jelas, bukan 500.
+
+## Clean-machine notes (18 Dec 2026)
+
+The installer now guides you until the server can actually run, instead
+of just saying "Done": it compiles `proto/net_pb2.py` automatically
+(system protoc, or `grpcio-tools` in the venv), downloads the game data
+(`resources/data/` + `resources/swirlnoisetexture/`, not in the repo)
+from the upstream byzp/of-ps release (`KALEIDO_DATA_URL` to override,
+`KALEIDO_SKIP_DATA=1` for manual setup; if data is still missing it
+prints **NOT READY**, does not install/start the service, and exits 1),
+tries to build the KCP module for Interconnection and reports the
+result, labels the **two different admins** (web panel password at
+`/admin` on the API port vs. local token panel at
+`127.0.0.1:<admin port>`, token in `~/.config/ofps-admin/token`),
+prefills the public IP and warns on loopback/private addresses, and the
+server runs safely without a TTY (console prompt disabled with a clear
+log line; stop via SIGTERM).
